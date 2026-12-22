@@ -2,13 +2,16 @@ package tech.extrabox.vibecontacts.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -47,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -54,6 +59,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +104,7 @@ fun ContactsScreen(model: AppViewModel) {
     val groups = remember(everyone, settings.lastNameFirst) {
         everyone.people.groupBy { People.initial(it.contact, settings.lastNameFirst) }
     }
+    val favourites = remember(everyone) { everyone.people.filter { it.contact.starred } }
     val state = rememberLazyListState()
     val me = everyone.byLink[settings.me]
     Row(Modifier.fillMaxSize().screenInsetsTop()) {
@@ -113,6 +121,9 @@ fun ContactsScreen(model: AppViewModel) {
             }
             item(key = "me") {
                 if (me != null) PersonRow(me.contact, "Your card", onClick = { model.openCard(me.id) })
+            }
+            item(key = "favourites") {
+                if (favourites.isNotEmpty()) Favourites(favourites) { model.openCard(it.id) }
             }
             groups.forEach { (letter, people) ->
                 stickyHeader(key = "letter $letter") {
@@ -134,10 +145,54 @@ fun ContactsScreen(model: AppViewModel) {
             }
         }
         val scope = rememberCoroutineScope()
-        LetterStrip(groups.keys.toList()) { letter ->
-            // The two rows on top, then a heading and its people for each letter before this one.
-            val index = 2 + groups.entries.takeWhile { it.key != letter }.sumOf { it.value.size + 1 }
+        LetterStrip(if (favourites.isEmpty()) groups.keys.toList() else listOf(STAR) + groups.keys) { letter ->
+            // The three items on top, then a heading and its people for each letter before this one.
+            val index = if (letter == STAR) 0 else 3 + groups.entries.takeWhile { it.key != letter }.sumOf { it.value.size + 1 }
             scope.launch { state.scrollToItem(index) }
+        }
+    }
+}
+
+private const val STAR = '★'
+
+/** The favourites as faces, all of them in sight. They keep their place among the letters as well. */
+@Composable
+private fun Favourites(people: List<Person>, onClick: (Person) -> Unit) {
+    val names = remember(people) { People.shortNames(people) }
+    Column(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 8.dp)) {
+        Text(
+            "Favourites",
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        BoxWithConstraints {
+            val columns = (maxWidth / 86.dp).toInt().coerceAtLeast(3)
+            Column {
+                people.chunked(columns).forEach { row ->
+                    Row {
+                        row.forEach { person ->
+                            FavouriteFace(person, names.getValue(person.id), Modifier.weight(1f)) { onClick(person) }
+                        }
+                        // The last row keeps the width of the others.
+                        if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavouriteFace(person: Person, name: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).semantics { contentDescription = person.title }) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp).clearAndSetSemantics { },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Face(person.contact, size = 62.dp)
+            Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

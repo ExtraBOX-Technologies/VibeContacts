@@ -153,6 +153,16 @@ class People(
     }
 
     companion object {
+        /** First names for small places, with a letter of the last name where two people share one. */
+        fun shortNames(people: List<Person>): Map<Long, String> {
+            val taken = people.groupingBy { it.contact.firstName }.eachCount()
+            return people.associate { person ->
+                val first = person.contact.firstName
+                val last = person.contact.name.last.takeIf { taken.getValue(first) > 1 && person.contact.name.first.isNotBlank() }
+                person.id to if (last.isNullOrBlank()) first else "$first ${last.first()}"
+            }
+        }
+
         const val UNDO_MS = 6_000L
         const val OTHER = '#'
 

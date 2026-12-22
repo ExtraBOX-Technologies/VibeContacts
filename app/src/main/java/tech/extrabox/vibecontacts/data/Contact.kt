@@ -174,6 +174,8 @@ data class Contact(
     val details: List<Detail> = emptyList(),
     val openNotes: List<OpenNote> = emptyList(),
     val nameSource: Source = Source.New,
+    /** A favourite. Android keeps this, so the phone app shows the same people. */
+    val starred: Boolean = false,
 ) {
     val title: String
         get() = name.full

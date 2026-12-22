@@ -285,7 +285,7 @@ private fun RefusedDialog(refused: Refused, onClose: () -> Unit) {
         confirmButton = {
             TextButton({
                 onClose()
-                handOver(context, refused.before, refused.draft)
+                handOver(context, refused.before, refused.draft, refused.onCard)
             }) { Text("Open it there") }
         },
         dismissButton = { TextButton(onClose) { Text("Close") } },

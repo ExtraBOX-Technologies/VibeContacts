@@ -129,6 +129,7 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         val fallbackName: String,
         val photo: String?,
         val nameRaw: Long,
+        val starred: Boolean,
     ) {
         var name: Name? = null
         var nameSource: Source = Source.New
@@ -141,7 +142,7 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         resolver.query(Contacts.CONTENT_URI, CONTACT_COLUMNS, null, null, null)?.use {
             while (it.moveToNext()) {
                 val id = it.getLong(0)
-                contacts[id] = Reading(id, it.getString(1).orEmpty(), it.getString(2).orEmpty(), it.getString(3), it.getLong(4))
+                contacts[id] = Reading(id, it.getString(1).orEmpty(), it.getString(2).orEmpty(), it.getString(3), it.getLong(4), it.getInt(5) != 0)
             }
         }
         val lockedRows = lockedRows()
@@ -164,6 +165,7 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
                     .sortedWith(compareBy({ it.kind }, { !it.primary })),
                 openNotes = contact.openNotes,
                 nameSource = contact.nameSource,
+                starred = contact.starred,
             )
         }
     }
@@ -317,6 +319,15 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         return done is Saved.Done
     }
 
+    /** Makes someone a favourite, or no longer one. Returns whether Android allowed it. */
+    suspend fun star(contact: Contact, starred: Boolean): Boolean {
+        val done = write {
+            val values = ContentValues().apply { put(Contacts.STARRED, if (starred) 1 else 0) }
+            if (resolver.update(ContentUris.withAppendedId(Contacts.CONTENT_URI, contact.id), values, null, null) > 0) Saved.Done(contact.id) else Saved.Refused
+        }
+        return done is Saved.Done
+    }
+
     suspend fun deleteOpenNote(note: OpenNote): Boolean =
         write { if (resolver.delete(row(note.row), null, null) > 0) Saved.Done(0) else Saved.Refused } is Saved.Done
 
@@ -460,6 +471,7 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
             Contacts.DISPLAY_NAME_PRIMARY,
             Contacts.PHOTO_URI,
             Contacts.NAME_RAW_CONTACT_ID,
+            Contacts.STARRED,
         )
 
         const val CONTACT = 1

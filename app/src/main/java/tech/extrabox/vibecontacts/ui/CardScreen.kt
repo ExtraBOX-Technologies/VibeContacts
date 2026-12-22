@@ -29,12 +29,15 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,6 +100,7 @@ fun CardScreen(model: AppViewModel, id: Long) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(model::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Box(Modifier.weight(1f))
+            Star(model, contact)
             TextButton({ model.edit(contact) }) { Text("Edit") }
             CardMenu(model, person, isMe)
         }
@@ -120,6 +124,23 @@ private fun Actions(model: AppViewModel, contact: Contact) {
         LabeledAction(Icons.Rounded.Call, "Call", { act(context, contact, Deed.Call) }, even, phone)
         LabeledAction(Icons.Rounded.Mail, "Mail", { act(context, contact, Deed.Mail) }, even, contact.main(Kind.Email) != null)
         LabeledAction(Icons.Rounded.WifiTethering, "Send", { model.sharing = contact.id }, even)
+    }
+}
+
+/** Fills at once. Android's contacts take a moment longer. */
+@Composable
+private fun Star(model: AppViewModel, contact: Contact) {
+    val app = LocalContext.current.app
+    var starred by remember(contact.id, contact.starred) { mutableStateOf(contact.starred) }
+    IconToggleButton(starred, { now ->
+        starred = now
+        app.scope.launch { if (!model.star(contact, now)) starred = !now }
+    }) {
+        Icon(
+            if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            "Favourite",
+            tint = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 

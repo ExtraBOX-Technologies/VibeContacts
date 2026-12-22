@@ -50,8 +50,8 @@ class Undo(val text: String, val onUndo: (() -> Unit)? = null)
 /** Cards to look at before they are added. */
 class Looking(val cards: List<ReceivedCard>, val from: String?, val waiting: Waiting?)
 
-/** A change Android did not let the app make. */
-class Refused(val before: Contact?, val draft: Draft)
+/** A change Android did not let the app make. [onCard] if another app makes it on the card, not while editing. */
+class Refused(val before: Contact?, val draft: Draft, val onCard: Boolean = false)
 
 /** Where the user is. Survives rotation; the data itself lives in the app's stores. */
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -170,6 +170,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         app.people.delete(person.contact) { refused = Refused(person.contact, Draft(person.contact.name, person.contact.details)) }
         val notes = if (person.notes.isEmpty()) "" else " and ${counted(person.notes.size, "note")}"
         undo = Undo("${person.contact.firstName}$notes deleted") { app.people.keep(person.contact) }
+    }
+
+    /** Returns whether it worked, so the star can go back if not. */
+    suspend fun star(contact: Contact, starred: Boolean): Boolean {
+        val done = app.phonebook.star(contact, starred)
+        if (!done) refused = Refused(contact, Draft(contact.name, contact.details), onCard = true)
+        return done
     }
 
     // endregion

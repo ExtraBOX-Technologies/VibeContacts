@@ -87,9 +87,9 @@ fun shareToApps(context: Context, card: Card, asText: Boolean): Boolean {
 }
 
 /** Passes a change on to another contacts app, for when Android does not let this one make it. */
-fun handOver(context: Context, before: Contact?, draft: Draft) {
+fun handOver(context: Context, before: Contact?, draft: Draft, onCard: Boolean = false) {
     val intent = if (before != null) {
-        Intent(Intent.ACTION_EDIT, ContactsContract.Contacts.getLookupUri(before.id, before.key))
+        Intent(if (onCard) Intent.ACTION_VIEW else Intent.ACTION_EDIT, ContactsContract.Contacts.getLookupUri(before.id, before.key))
     } else {
         Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).apply {
             val insert = ContactsContract.Intents.Insert.NAME

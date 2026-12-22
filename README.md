@@ -21,6 +21,8 @@ contact card moves to a nearby device with no account and no cloud.
 - **Notes** come before everything else: where you met, what you last talked about.
 - **Details** are shown only when they are filled in. Add phone numbers, addresses, dates, websites and
   more when you need them, with labels of your own.
+- **The star** makes someone a favourite. Favourites are at the top of the contacts list, and the phone app
+  shows the same ones.
 - Everything saves by itself. Instead of asking whether you are sure, the app offers **Undo**.
 
 ## Birthday reminders and widget
