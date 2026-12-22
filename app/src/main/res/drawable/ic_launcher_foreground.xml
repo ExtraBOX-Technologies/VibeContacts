@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same artwork as branding/vibecontacts-icon-foreground.svg: two people, one of them the dot. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M47,44m-9.5,0a9.5,9.5,0,1,1,19,0a9.5,9.5,0,1,1,-19,0"
+        android:strokeWidth="3.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M30,74 C30,64,37,59.5,47,59.5 C57,59.5,64,64,64,74"
+        android:strokeWidth="3.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M69.5,58.5 C75,60.5,78.5,65.5,78.5,74"
+        android:strokeWidth="3.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#C2C7FF"
+        android:pathData="M67.5,44.5m-6.5,0a6.5,6.5,0,1,1,13,0a6.5,6.5,0,1,1,-13,0" />
+</vector>

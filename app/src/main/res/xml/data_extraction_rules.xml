@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notes exist nowhere else, so losing the phone must not lose them. They are backed up only where
+     the backup is encrypted on the phone itself, as GrapheneOS and other systems with Seedvault do.
+     The LocalSend identity stays behind in the no-backup folder. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

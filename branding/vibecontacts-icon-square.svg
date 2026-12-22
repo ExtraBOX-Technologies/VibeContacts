@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- VibeContacts launcher icon. Canvas is Android's 108 unit adaptive-icon grid; launchers show the middle 72. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
+  <g>
+    <rect width="108" height="108" fill="#1E1B3A"/>
+    <circle cx="47" cy="44" r="9.5" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M30,74 C30,64 37,59.5 47,59.5 C57,59.5 64,64 64,74" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M69.5,58.5 C75,60.5 78.5,65.5 78.5,74" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="67.5" cy="44.5" r="6.5" fill="#C2C7FF"/>
+  </g>
+</svg>
