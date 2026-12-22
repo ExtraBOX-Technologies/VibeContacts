@@ -233,6 +233,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val waiting = looking?.waiting
         looking = null
         val drafts = cards.map { it.draft() }
+        // A whole address book takes a while.
+        if (cards.size > 50) undo = Undo("Adding ${counted(cards.size, "contact")}…")
         val saved = app.phonebook.createAll(drafts)
         val added = saved.mapNotNull { (it as? Saved.Done)?.contact?.let(::contact) }
         saved.forEachIndexed { index, one ->

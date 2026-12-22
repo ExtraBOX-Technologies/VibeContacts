@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -170,34 +169,37 @@ fun Devices(modifier: Modifier = Modifier, onDevice: (Peer, SendState?) -> Unit)
     var adding by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { nearby.browse() }
     Column(modifier) {
-        if (status == NearbyStatus.Ready && (peers.isNotEmpty() || sends.isNotEmpty())) {
-            // A device keeps its place while something is on its way to it.
-            val shown = (peers + sends.values.map { it.peer }).distinctBy { it.fingerprint }
-            LazyRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(shown, key = { it.fingerprint }) { peer ->
-                    val state = sends[peer.fingerprint]?.state
-                    Target(peer, state) { onDevice(peer, state) }
+        // Always as high as a row of devices, so nothing jumps from under a finger when one turns up.
+        Column(Modifier.heightIn(min = 120.dp), verticalArrangement = Arrangement.Center) {
+            if (status == NearbyStatus.Ready && (peers.isNotEmpty() || sends.isNotEmpty())) {
+                // A device keeps its place while something is on its way to it.
+                val shown = (peers + sends.values.map { it.peer }).distinctBy { it.fingerprint }
+                LazyRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(shown, key = { it.fingerprint }) { peer ->
+                        val state = sends[peer.fingerprint]?.state
+                        Target(peer, state) { onDevice(peer, state) }
+                    }
                 }
-            }
-            sends.values.map { it.state }.filterIsInstance<SendState.Failed>().forEach {
-                Text(it.message, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            }
-        } else {
-            val (title, detail) = when (status) {
-                NearbyStatus.Ready -> "Looking for devices" to "Open LocalSend on the other device, on the same network."
-                else -> statusText(status)
-            }
-            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Listening(status == NearbyStatus.Ready, Modifier.size(72.dp))
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Hint(detail)
-                    if (status == NearbyStatus.NeedsPermission) Button(askPermission, Modifier.padding(top = 8.dp)) { Text("Allow") }
+                sends.values.map { it.state }.filterIsInstance<SendState.Failed>().forEach {
+                    Text(it.message, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                val (title, detail) = when (status) {
+                    NearbyStatus.Ready -> "Looking for devices" to "Open LocalSend on the other device, on the same network."
+                    else -> statusText(status)
+                }
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Listening(status == NearbyStatus.Ready, Modifier.size(72.dp))
+                    Column {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Hint(detail)
+                        if (status == NearbyStatus.NeedsPermission) Button(askPermission, Modifier.padding(top = 8.dp)) { Text("Allow") }
+                    }
                 }
             }
         }
         if (status == NearbyStatus.Ready) {
-            FlowRow { TextButton({ adding = true }) { Text("Enter an address") } }
+            TextButton({ adding = true }) { Text("Enter an address") }
         }
     }
     if (adding) AddressDialog { adding = false }
