@@ -17,13 +17,11 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.view.View
 import android.widget.RemoteViews
-import androidx.compose.ui.graphics.toArgb
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -39,8 +37,6 @@ import tech.extrabox.vibecontacts.data.Contact
 import tech.extrabox.vibecontacts.data.TWO_WEEKS
 import tech.extrabox.vibecontacts.data.Upcoming
 import tech.extrabox.vibecontacts.data.upcoming
-import tech.extrabox.vibecontacts.ui.initials
-import tech.extrabox.vibecontacts.ui.personColor
 
 /** Birthdays of the next two weeks on the home screen. */
 class BirthdayWidget : AppWidgetProvider() {
@@ -123,7 +119,9 @@ class BirthdayWidget : AppWidgetProvider() {
         private fun row(context: Context, upcoming: Upcoming): RemoteViews {
             val (contact, date, days, age) = upcoming
             return RemoteViews(context.packageName, R.layout.widget_birthday).apply {
-                setImageViewBitmap(R.id.face, face(context, contact))
+                val face = face(context, contact)
+                setViewVisibility(R.id.face, if (face == null) View.GONE else View.VISIBLE)
+                if (face != null) setImageViewBitmap(R.id.face, face)
                 setTextViewText(R.id.name, contact.title)
                 setTextViewText(R.id.detail, listOfNotNull(DAY.format(date), age?.let { "turns $it" }).joinToString("  ·  "))
                 setTextViewText(R.id.days, if (days == 0) "Today" else if (days == 1) "1 day" else "$days days")
@@ -134,42 +132,30 @@ class BirthdayWidget : AppWidgetProvider() {
         private fun open(context: Context, code: Int, intent: Intent): PendingIntent =
             PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-        /** The picture in a circle, or the initials on the person's colour. */
-        private fun face(context: Context, contact: Contact): Bitmap {
-            val size = (FACE_DP * context.resources.displayMetrics.density).toInt()
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            val middle = size / 2f
+        /** The photo in a circle, if there is one. */
+        private fun face(context: Context, contact: Contact): Bitmap? {
+            val uri = contact.photo ?: return null
             val picture = try {
-                contact.photo?.let { uri ->
-                    context.contentResolver.openInputStream(Uri.parse(uri))?.use(BitmapFactory::decodeStream)
-                }
+                context.contentResolver.openInputStream(Uri.parse(uri))?.use(BitmapFactory::decodeStream)
             } catch (_: IOException) {
                 null
             } catch (_: SecurityException) {
                 null
+            } ?: return null
+            val size = (FACE_DP * context.resources.displayMetrics.density).toInt()
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val middle = size / 2f
+            val scale = size.toFloat() / minOf(picture.width, picture.height)
+            paint.shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(
+                    Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate((size - picture.width * scale) / 2, (size - picture.height * scale) / 2)
+                    },
+                )
             }
-            if (picture == null) {
-                paint.color = personColor(contact).toArgb()
-                canvas.drawCircle(middle, middle, middle, paint)
-                paint.color = android.graphics.Color.WHITE
-                paint.textAlign = Paint.Align.CENTER
-                paint.textSize = size * 0.38f
-                paint.typeface = Typeface.DEFAULT_BOLD
-                canvas.drawText(initials(contact), middle, middle - (paint.descent() + paint.ascent()) / 2, paint)
-            } else {
-                val scale = size.toFloat() / minOf(picture.width, picture.height)
-                paint.shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                    setLocalMatrix(
-                        Matrix().apply {
-                            setScale(scale, scale)
-                            postTranslate((size - picture.width * scale) / 2, (size - picture.height * scale) / 2)
-                        },
-                    )
-                }
-                canvas.drawCircle(middle, middle, middle, paint)
-            }
+            Canvas(bitmap).drawCircle(middle, middle, middle, paint)
             return bitmap
         }
 

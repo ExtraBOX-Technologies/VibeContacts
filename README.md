@@ -33,6 +33,16 @@ of joining, so nothing is deleted and other apps see one person too. Say **Not t
 won't ask again. **Join with…** in the menu of a card joins any two people, and **Separate** takes a joined
 card apart again.
 
+## Photos
+
+People without a photo have no empty circle. There are three ways to add one, all on the phone itself:
+
+- **Add photo** on a card. The app looks for the face in the picture, and you move and zoom it.
+- **Share a picture** from the gallery, or a screenshot, to **Contact photo**, and pick who it is.
+- **Photos from a file** in the settings takes the missing photos from a contacts file (`.vcf`) of another
+  phone or address book. It matches people by name, number and mail address, asks when it is not sure, and
+  uses nothing else in the file. Photos you already have stay as they are.
+
 ## Birthday reminders and widget
 
 A reminder comes a few days before a birthday and on the day, with Call, Message and Done. How many days

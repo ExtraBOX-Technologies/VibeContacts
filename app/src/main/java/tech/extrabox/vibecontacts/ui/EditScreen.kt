@@ -1,15 +1,10 @@
 package tech.extrabox.vibecontacts.ui
 
 import android.Manifest
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +45,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,14 +63,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import tech.extrabox.vibecontacts.app
 import tech.extrabox.vibecontacts.data.Birthday
 import tech.extrabox.vibecontacts.data.CUSTOM
@@ -101,7 +91,7 @@ class EditState(val before: Contact?, given: Draft?) {
     var prefix by mutableStateOf(start?.prefix.orEmpty())
     var suffix by mutableStateOf(start?.suffix.orEmpty())
     var moreNames by mutableStateOf(listOf(middle, prefix, suffix).any(String::isNotBlank))
-    var photo by mutableStateOf<PhotoChange>(PhotoChange.Keep)
+    var photo by mutableStateOf(given?.photo ?: PhotoChange.Keep)
     val rows = mutableStateListOf<Row>()
 
     /** The detail that was just added, which gets the keyboard. */
@@ -154,7 +144,7 @@ fun EditScreen(model: AppViewModel) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Photo(edit)
+            Photo(model, edit)
             val words = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (edit.before == null && edit.first.isEmpty()) focus.requestFocus() }
@@ -189,54 +179,37 @@ private fun Field(value: String, onChange: (String) -> Unit, label: String, modi
 }
 
 @Composable
-private fun Photo(edit: EditState) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    // The system's own picker, which hands over one picture and needs no permission.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { squareJpeg(context, uri)?.let { edit.photo = PhotoChange.Set(it) } }
-    }
-    val pick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+private fun Photo(model: AppViewModel, edit: EditState) {
+    val pick = rememberPhotoPicker(model) { edit.photo = PhotoChange.Set(it) }
     val chosen = (edit.photo as? PhotoChange.Set)?.jpeg
     val has = chosen != null || edit.before?.photo != null && edit.photo is PhotoChange.Keep
+    if (!has) return AddPhoto(Modifier.fillMaxWidth(), pick)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(104.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = "Choose photo", onClick = pick),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                chosen != null -> {
-                    val image = remember(chosen) { android.graphics.BitmapFactory.decodeByteArray(chosen, 0, chosen.size)?.asImageBitmap() }
-                    if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-                has -> Face(edit.before!!, size = 104.dp)
-                else -> Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(34.dp), MaterialTheme.colorScheme.primary)
+        Box(Modifier.size(104.dp).clip(CircleShape).clickable(onClickLabel = "Change photo", onClick = pick)) {
+            if (chosen != null) {
+                val image = remember(chosen) { android.graphics.BitmapFactory.decodeByteArray(chosen, 0, chosen.size)?.asImageBitmap() }
+                if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Face(edit.before!!, size = 104.dp)
             }
         }
         Row {
-            TextButton(pick) { Text(if (has) "Change photo" else "Add photo") }
-            if (has) TextButton({ edit.photo = if (edit.before?.photo != null) PhotoChange.Remove else PhotoChange.Keep }) { Text("Remove") }
+            TextButton(pick) { Text("Change photo") }
+            TextButton({ edit.photo = if (edit.before?.photo != null) PhotoChange.Remove else PhotoChange.Keep }) { Text("Remove") }
         }
     }
 }
 
-/** The middle of a picture, as large as Android keeps for contacts. */
-private suspend fun squareJpeg(context: Context, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
-    try {
-        val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val scale = (PHOTO_SIZE.toFloat() / minOf(info.size.width, info.size.height)).coerceAtMost(1f)
-            decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+/** All there is in the place of a photo until there is one. */
+@Composable
+fun AddPhoto(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        TextButton(onClick) {
+            Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(18.dp))
+            Text("Add photo", Modifier.padding(start = 8.dp))
         }
-        val side = minOf(picture.width, picture.height)
-        val square = Bitmap.createBitmap(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side)
-        ByteArrayOutputStream().also { square.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
-    } catch (_: IOException) {
-        null
     }
 }
-
-private const val PHOTO_SIZE = 1024
 
 @Composable
 private fun DetailEditor(edit: EditState, row: EditState.Row) {

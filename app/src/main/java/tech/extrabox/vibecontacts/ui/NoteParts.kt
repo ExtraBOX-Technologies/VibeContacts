@@ -158,7 +158,7 @@ fun WriteNoteScreen(model: AppViewModel, id: Long) {
                             selected = one.id == about,
                             onClick = { about = if (one.id == about) null else one.id },
                             label = { Text(one.title) },
-                            leadingIcon = { Face(one.contact, size = 24.dp) },
+                            leadingIcon = if (one.contact.photo == null) null else ({ Face(one.contact, size = 24.dp) }),
                         )
                     }
                     AssistChip({ finding = true }, { Text("Find someone") }, leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) })

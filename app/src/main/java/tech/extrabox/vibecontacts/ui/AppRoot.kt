@@ -67,7 +67,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import tech.extrabox.vibecontacts.app
 import tech.extrabox.vibecontacts.data.Draft
+import tech.extrabox.vibecontacts.data.Name
 import tech.extrabox.vibecontacts.data.People
+import tech.extrabox.vibecontacts.data.PhotoChange
 
 @Composable
 fun AppRoot(model: AppViewModel) {
@@ -153,6 +155,7 @@ private fun Main(model: AppViewModel) {
                 Screen.Missing -> MissingScreen(model)
                 Screen.Settings -> SettingsScreen(model)
                 Screen.Twins -> TwinsScreen(model)
+                Screen.Photos -> PhotosScreen(model)
             }
         }
     }
@@ -172,7 +175,9 @@ private fun Main(model: AppViewModel) {
     model.looking?.let { LookingSheet(model, it) }
     model.refused?.let { RefusedDialog(it) { model.refused = null } }
     model.addTo?.let { given -> AddToSheet(model, given) { model.addTo = null } }
+    model.photoFor?.let { photo -> PhotoForSheet(model, photo) { model.photoFor = null } }
     IncomingSheet(model)
+    model.cropping?.let { CropScreen(model, it) }
 }
 
 /** The three places in the app, and beside them the one thing to do in each. */
@@ -291,6 +296,25 @@ private fun RefusedDialog(refused: Refused, onClose: () -> Unit) {
         },
         dismissButton = { TextButton(onClose) { Text("Close") } },
     )
+}
+
+/** Another app gave a picture. Whose photo is it? */
+@Composable
+private fun PhotoForSheet(model: AppViewModel, photo: ByteArray, onClose: () -> Unit) {
+    val everyone by model.everyone.collectAsStateWithLifecycle()
+    PersonPicker(
+        everyone,
+        title = "Whose photo is this?",
+        onClose = onClose,
+        onNew = {
+            onClose()
+            model.edit(null, Draft(Name(), emptyList(), PhotoChange.Set(photo)))
+        },
+    ) { person ->
+        onClose()
+        model.openCard(person.id)
+        model.setPhoto(person.contact, photo)
+    }
 }
 
 /** Another app gave a number or address. Whose is it? */

@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">VibeContacts</string>
     <string name="import_label">Add to VibeContacts</string>
+    <string name="photo_label">Contact photo</string>
     <string name="widget_title">Birthdays</string>
     <string name="widget_name">Upcoming birthdays</string>
     <string name="widget_description">Whose birthday is coming up in the next two weeks.</string>

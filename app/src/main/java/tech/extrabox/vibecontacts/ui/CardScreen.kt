@@ -105,7 +105,7 @@ fun CardScreen(model: AppViewModel, id: Long) {
             CardMenu(model, person, isMe)
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
-            Head(person)
+            Head(model, person)
             Actions(model, contact)
             Notes(model, person)
             Details(model, contact)
@@ -188,15 +188,15 @@ private fun CardMenu(model: AppViewModel, person: Person, isMe: Boolean) {
 }
 
 @Composable
-private fun Head(person: Person) {
+private fun Head(model: AppViewModel, person: Person) {
     val app = LocalContext.current.app
     val contact = person.contact
     val focus = LocalFocusManager.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Face(contact, size = 104.dp)
+        if (contact.photo == null) AddPhoto(onClick = rememberPhotoPicker(model) { model.setPhoto(contact, it) }) else Face(contact, size = 104.dp)
         Text(
             contact.title,
-            Modifier.padding(top = 12.dp),
+            Modifier.padding(top = if (contact.photo == null) 2.dp else 12.dp),
             style = MaterialTheme.typography.displaySmall,
             textAlign = TextAlign.Center,
         )

@@ -139,7 +139,7 @@ private fun BirthdayRow(model: AppViewModel, everyone: Everyone, upcoming: Upcom
         }
         // Only on the day itself, when there is something to do.
         if (days == 0 && !done) {
-            Row(Modifier.padding(start = 74.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(start = 18.dp, end = 16.dp, top = 2.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (contact.main(Kind.Phone) != null) {
                     Button({ act(context, contact, Deed.Call) }) {
                         Icon(Icons.Rounded.Call, null, Modifier.size(18.dp))

@@ -1,5 +1,7 @@
 package tech.extrabox.vibecontacts.data
 
+import tech.extrabox.vibecontacts.vcard.ReceivedCard
+
 /** Why two contacts look like one person, the surest first. Reach is a number or a mail address. */
 enum class Clue { NameAndReach, Name, Reach }
 
@@ -62,6 +64,36 @@ fun twins(people: List<Person>, apart: Set<Set<Long>> = emptySet()): List<Twins>
         val order = compareBy<Int>({ -looks[it].words.size }, { -people[it].title.length }, { people[it].link == null }, { people[it].id })
         Twins(members.sortedWith(order).map(people::get), clues.max())
     }.sortedBy { it.clue }
+}
+
+/** Who a card is about. [sure] if there is no real doubt. */
+data class Likely(val people: List<Person>, val sure: Boolean)
+
+/** Finds the people in the contacts that cards are about, by the same rules as [twins]. */
+class Likeness(private val people: List<Person>) {
+    private val looks = people.map(::Look)
+    private val byName = looks.indices.filter { looks[it].words.isNotEmpty() }.groupBy { looks[it].words }
+    private val byReach = HashMap<String, MutableList<Int>>().apply {
+        looks.forEachIndexed { index, look -> look.reach.forEach { getOrPut(it) { ArrayList() } += index } }
+    }
+
+    fun find(card: ReceivedCard): Likely? {
+        val look = Look(Person(Contact(0, "", card.name, card.fallbackName, details = card.details)))
+        val clues = HashMap<Int, Clue>()
+        byName[look.words].orEmpty().forEach { index -> clue(looks[index], look, alone = false)?.let { clues[index] = it } }
+        look.reach.map { byReach[it].orEmpty() }.filter { it.size < CROWD }.forEach { group ->
+            group.forEach { index -> clue(looks[index], look, alone = group.size == 1)?.let { clues[index] = it } }
+        }
+        val best = clues.values.minOrNull() ?: return null
+        val found = clues.filterValues { it == best }.keys.sorted()
+        val sure = when (best) {
+            Clue.NameAndReach -> true
+            Clue.Name -> found.size == 1
+            // "Maya" for "Maya Lindqvist", but not "Mum".
+            Clue.Reach -> found.size == 1 && looks[found[0]].words.let { it.containsAll(look.words) || look.words.containsAll(it) }
+        }
+        return Likely(found.map(people::get), sure)
+    }
 }
 
 /** What is compared of one person. */

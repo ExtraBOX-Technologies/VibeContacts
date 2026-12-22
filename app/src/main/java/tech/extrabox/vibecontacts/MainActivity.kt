@@ -24,12 +24,14 @@ import tech.extrabox.vibecontacts.data.Detail
 import tech.extrabox.vibecontacts.data.Draft
 import tech.extrabox.vibecontacts.data.Kind
 import tech.extrabox.vibecontacts.data.Name
+import tech.extrabox.vibecontacts.data.withSmallPhoto
 import tech.extrabox.vibecontacts.ui.AppRoot
 import tech.extrabox.vibecontacts.ui.AppViewModel
-import tech.extrabox.vibecontacts.ui.Screen
+import tech.extrabox.vibecontacts.ui.Cropping
 import tech.extrabox.vibecontacts.ui.Tab
 import tech.extrabox.vibecontacts.ui.VibeTheme
 import tech.extrabox.vibecontacts.ui.act
+import tech.extrabox.vibecontacts.vcard.readCards
 
 class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
@@ -67,7 +69,10 @@ class MainActivity : ComponentActivity() {
                 val uri = intent.data ?: return
                 if (type in CARD_TYPES) read(uri) else find(uri, edit = intent.action == Intent.ACTION_EDIT)
             }
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::read)
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { uri ->
+                if (type?.startsWith("image/") != true) return read(uri)
+                if (isOutside(uri)) model.cropping = Cropping(uri) { model.photoFor = it }
+            }
             Intent.ACTION_INSERT -> model.edit(null, given(intent))
             Intent.ACTION_INSERT_OR_EDIT -> model.addTo = given(intent)
         }
@@ -100,21 +105,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Refuses paths into our own private files, which another app could hand us. */
+    private fun isOutside(uri: Uri) = uri.scheme == ContentResolver.SCHEME_CONTENT && uri.authority?.startsWith(packageName) != true
+
     private fun read(uri: Uri) {
-        // Refuses paths into our own private files, which another app could hand us.
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority?.startsWith(packageName) == true) return
+        if (!isOutside(uri)) return
         lifecycleScope.launch {
+            var expired = false
             val content = withContext(Dispatchers.IO) {
                 try {
-                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    // A whole address book with photos is only small enough with the photos made small.
+                    contentResolver.openInputStream(uri)?.buffered()?.use { input ->
+                        readCards(input).map { if ((it.photo?.size ?: 0) > LARGE_PHOTO) it.withSmallPhoto() else it }.toList()
+                    }
                 } catch (_: IOException) {
                     null
                 } catch (_: SecurityException) {
                     // Android may start us again with an old request, whose permission is long gone.
-                    return@withContext ByteArray(0)
+                    expired = true
+                    null
                 }
             }
-            if (content?.isEmpty() == true) return@launch
+            if (expired) return@launch
             if (content == null || !model.lookAt(content)) {
                 Toast.makeText(this@MainActivity, "There is no contact card in this file.", Toast.LENGTH_LONG).show()
             }
@@ -139,6 +151,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_NEARBY = "tech.extrabox.vibecontacts.NEARBY"
         private const val ACTION_CARD = "tech.extrabox.vibecontacts.CARD"
         private const val EXTRA_CONTACT = "contact"
+        private const val LARGE_PHOTO = 200_000
         private val CARD_TYPES = setOf("text/x-vcard", "text/vcard", "text/directory")
 
         fun card(context: Context, contact: Long): Intent =

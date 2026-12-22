@@ -127,4 +127,20 @@ class CardTest {
         assertEquals("AC DC.vcf", Card(Name("AC/DC"), "AC/ DC", emptyList()).fileName.replace("  ", " "))
         assertEquals("Contact.vcf", Card(Name(), "///", emptyList()).fileName)
     }
+
+    @Test
+    fun readsOneCardAtATimeWithTheChosenPartOfThePhoto() {
+        val photo = java.util.Base64.getMimeEncoder(74, "\r\n ".toByteArray()).encodeToString(ByteArray(3_000) { it.toByte() })
+        val file = listOf(
+            "BEGIN:VCARD", "VERSION:3.0", "FN:Maya Lindqvist",
+            "PHOTO;X-ABCROP-RECTANGLE=ABClipRect_1&60&179&181&181&qZ54yqewvBZj2mycxrnqsA==;ENCODING=b;TYPE=JPEG:$photo",
+            "END:VCARD", "BEGIN:VCARD", "VERSION:3.0", "FN:Ben Whitlock", "END:VCARD",
+        ).joinToString("\r\n")
+        val cards = readCards(file.byteInputStream()).iterator()
+        val maya = cards.next()
+        assertEquals(listOf(60, 179, 181, 181), maya.clip)
+        assertEquals(3_000, maya.photo?.size)
+        assertEquals("Ben Whitlock", cards.next().title)
+        assertEquals(false, cards.hasNext())
+    }
 }

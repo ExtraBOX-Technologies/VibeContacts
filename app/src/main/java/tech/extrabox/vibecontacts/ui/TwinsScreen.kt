@@ -58,12 +58,12 @@ private fun TwinsCard(model: AppViewModel, twins: Twins, modifier: Modifier) {
     Card(modifier) {
         Text(
             twins.words,
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+            Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
         twins.people.forEach { person -> PersonRow(person.contact, tells(person), detailLines = 3, onClick = { model.openCard(person.id) }) }
-        Row(Modifier.padding(start = 74.dp, end = 12.dp, top = 2.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.padding(start = 18.dp, end = 12.dp, top = 2.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             FilledTonalButton({ model.join(listOf(twins.people)) }) { Text("Join") }
             TextButton({ model.keepApart(twins.people) }) { Text("Not the same") }
         }

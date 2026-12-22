@@ -80,6 +80,12 @@
                 <data android:mimeType="text/x-vcard" />
                 <data android:mimeType="text/vcard" />
             </intent-filter>
+            <!-- A picture from the gallery, to become someone's photo. -->
+            <intent-filter android:label="@string/photo_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
 
         <!-- Call, Message and Mail on a notification. Shows nothing itself. -->

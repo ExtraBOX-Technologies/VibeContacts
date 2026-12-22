@@ -9,16 +9,10 @@
     android:paddingHorizontal="10dp"
     android:paddingVertical="6dp">
 
-    <ImageView
-        android:id="@+id/face"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:contentDescription="@null" />
-
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
+        android:layout_marginEnd="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -41,6 +35,13 @@
             android:textColor="@color/widget_quiet"
             android:textSize="13sp" />
     </LinearLayout>
+
+    <ImageView
+        android:id="@+id/face"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="12dp"
+        android:contentDescription="@null" />
 
     <TextView
         android:id="@+id/days"

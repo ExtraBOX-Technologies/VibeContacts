@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -173,28 +176,54 @@ fun ContactsScreen(model: AppViewModel) {
 
 private const val STAR = '★'
 
-/** The favourites as faces, all of them in sight. They keep their place among the letters as well. */
+/** The favourites, all of them in sight: faces where there is a photo, and names. They keep their place among the letters as well. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Favourites(people: List<Person>, onClick: (Person) -> Unit) {
     val names = remember(people) { People.shortNames(people) }
-    Column(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 8.dp)) {
+    val (faces, others) = remember(people) { people.partition { it.contact.photo != null } }
+    Column(Modifier.padding(top = 6.dp, bottom = 8.dp)) {
         Text(
             "Favourites",
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
-        BoxWithConstraints {
-            val columns = (maxWidth / 86.dp).toInt().coerceAtLeast(3)
-            Column {
-                people.chunked(columns).forEach { row ->
-                    Row {
-                        row.forEach { person ->
-                            FavouriteFace(person, names.getValue(person.id), Modifier.weight(1f)) { onClick(person) }
+        if (faces.isNotEmpty()) {
+            BoxWithConstraints(Modifier.padding(start = 8.dp)) {
+                val columns = (maxWidth / 86.dp).toInt().coerceAtLeast(3)
+                Column {
+                    faces.chunked(columns).forEach { row ->
+                        Row {
+                            row.forEach { person ->
+                                FavouriteFace(person, names.getValue(person.id), Modifier.weight(1f)) { onClick(person) }
+                            }
+                            // The last row keeps the width of the others.
+                            if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
                         }
-                        // The last row keeps the width of the others.
-                        if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
                     }
+                }
+            }
+        }
+        FlowRow(
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            others.forEach { person ->
+                Surface(
+                    onClick = { onClick(person) },
+                    modifier = Modifier.semantics { contentDescription = person.title },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Text(
+                        names.getValue(person.id),
+                        Modifier.padding(horizontal = 18.dp, vertical = 14.dp).clearAndSetSemantics { },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

@@ -12,6 +12,7 @@ import tech.extrabox.vibecontacts.app
 import tech.extrabox.vibecontacts.data.Contact
 import tech.extrabox.vibecontacts.data.Deed
 import tech.extrabox.vibecontacts.data.Draft
+import tech.extrabox.vibecontacts.data.FoundPhoto
 import tech.extrabox.vibecontacts.data.Note
 import tech.extrabox.vibecontacts.data.OpenNote
 import tech.extrabox.vibecontacts.data.Person
@@ -45,6 +46,8 @@ sealed interface Screen {
     data object Settings : Screen
 
     data object Twins : Screen
+
+    data object Photos : Screen
 }
 
 /** Something that just happened, with a way back. */
@@ -79,12 +82,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var addTo by mutableStateOf<Draft?>(null)
     var undo by mutableStateOf<Undo?>(null)
 
+    /** A picture the user is cutting a photo from. */
+    var cropping by mutableStateOf<Cropping?>(null)
+
+    /** A photo from another app, while the user picks whose it is. */
+    var photoFor by mutableStateOf<ByteArray?>(null)
+
     fun open(screen: Screen) {
         stack += screen
     }
 
     fun back() {
         if (stack.lastOrNull() == Screen.Edit) return finishEditing()
+        if (stack.lastOrNull() == Screen.Photos) app.photos.stop()
         if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
     }
 
@@ -101,6 +111,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // region Editing
+
+    fun setPhoto(contact: Contact, jpeg: ByteArray) = save(contact, Draft(contact.name, contact.details, PhotoChange.Set(jpeg)))
 
     fun edit(contact: Contact?, given: Draft? = null) {
         editing = EditState(contact, given)
@@ -180,6 +192,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val done = app.phonebook.star(contact, starred)
         if (!done) refused = Refused(contact, Draft(contact.name, contact.details), onCard = true)
         return done
+    }
+
+    // endregion
+    // region Photos from a file
+
+    fun addPhotos(photos: List<FoundPhoto>) = app.scope.launch {
+        val added = app.photos.add(photos)
+        stack.remove(Screen.Photos)
+        if (added.isEmpty()) {
+            val contact = photos.first().person.contact
+            refused = Refused(contact, Draft(contact.name, contact.details), onCard = true)
+        } else {
+            undo = Undo("${counted(added.size, "photo")} added") { app.scope.launch { app.phonebook.removePhotos(added) } }
+        }
+    }
+
+    /** Takes the missing photos from cards that are being looked at. */
+    fun photosFrom(cards: List<ReceivedCard>) {
+        app.photos.look(cards)
+        looking = null
+        open(Screen.Photos)
     }
 
     // endregion
@@ -270,8 +303,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Returns whether there was a card in it. */
-    fun lookAt(content: ByteArray): Boolean {
-        val cards = readCards(content)
+    fun lookAt(cards: List<ReceivedCard>): Boolean {
         if (cards.isEmpty()) return false
         looking = Looking(cards, null, null)
         return true

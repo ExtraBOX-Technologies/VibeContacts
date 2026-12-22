@@ -5,6 +5,7 @@ import android.provider.ContactsContract.CommonDataKinds.Event
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.StructuredPostal
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.nio.charset.Charset
 import java.util.Base64
 import tech.extrabox.vibecontacts.data.Birthday
@@ -14,39 +15,43 @@ import tech.extrabox.vibecontacts.data.Kind
 import tech.extrabox.vibecontacts.data.Name
 
 /** Reads the cards in a vCard file, versions 2.1 to 4.0. What it does not know is skipped. */
-fun readCards(bytes: ByteArray): List<ReceivedCard> {
-    val cards = mutableListOf<ReceivedCard>()
+fun readCards(bytes: ByteArray): List<ReceivedCard> = readCards(bytes.inputStream()).toList()
+
+/** The same, one card at a time. An address book full of photos may not fit in memory. */
+fun readCards(input: InputStream): Sequence<ReceivedCard> = sequence {
     var current: MutableList<Property>? = null
     // Bytes stay bytes until the character set of each line is known.
-    for (line in unfold(bytes.toString(Charsets.ISO_8859_1))) {
+    for (line in unfold(input.bufferedReader(Charsets.ISO_8859_1).lineSequence())) {
         val property = Property.parse(line) ?: continue
         when {
             property.name == "BEGIN" && property.raw.equals("VCARD", true) -> current = mutableListOf()
             property.name == "END" && property.raw.equals("VCARD", true) -> {
-                current?.let(::build)?.takeUnless { it.isBlank }?.let(cards::add)
+                current?.let(::build)?.takeUnless { it.isBlank }?.let { yield(it) }
                 current = null
             }
             else -> current?.add(property)
         }
     }
-    return cards
 }
 
-private fun unfold(text: String): List<String> {
-    val lines = mutableListOf<StringBuilder>()
-    for (line in text.split("\r\n", "\n", "\r")) {
-        val last = lines.lastOrNull()
+private fun unfold(lines: Sequence<String>): Sequence<String> = sequence {
+    var last: StringBuilder? = null
+    for (line in lines) {
+        val open = last
         when {
-            last != null && line.isNotEmpty() && (line[0] == ' ' || line[0] == '\t') -> last.append(line, 1, line.length)
+            open != null && line.isNotEmpty() && (line[0] == ' ' || line[0] == '\t') -> open.append(line, 1, line.length)
             // Quoted-printable has its own way to continue a line.
-            last != null && last.endsWith("=") && QUOTED.containsMatchIn(last.toString().substringBefore(':')) -> {
-                last.setLength(last.length - 1)
-                last.append(line)
+            open != null && open.endsWith("=") && QUOTED.containsMatchIn(open.substring(0, open.indexOf(":").coerceAtLeast(0))) -> {
+                open.setLength(open.length - 1)
+                open.append(line)
             }
-            else -> lines += StringBuilder(line)
+            else -> {
+                if (open != null) yield(open.toString())
+                last = StringBuilder(line)
+            }
         }
     }
-    return lines.map { it.toString() }
+    last?.let { yield(it.toString()) }
 }
 
 private val QUOTED = Regex("QUOTED-PRINTABLE", RegexOption.IGNORE_CASE)
@@ -153,6 +158,7 @@ private fun build(properties: List<Property>): ReceivedCard {
     var title = ""
     var organisation = emptyList<String>()
     var photo: ByteArray? = null
+    var clip: List<Int>? = null
 
     fun add(kind: Kind, value: String, type: Int, label: String?) {
         if (value.isBlank()) return
@@ -189,7 +195,10 @@ private fun build(properties: List<Property>): ReceivedCard {
                 add(Kind.Relation, property.text, Kind.Relation.labels.first().code, label ?: property.types.firstOrNull()?.lowercase()?.replaceFirstChar(Char::uppercase))
             "IMPP" -> add(Kind.Chat, property.text, CUSTOM, label ?: property.text.substringBefore(':', "").ifEmpty { null })
             "NOTE" -> property.text.takeIf(String::isNotBlank)?.let(notes::add)
-            "PHOTO" -> if (photo == null) photo = picture(property)
+            "PHOTO" -> if (photo == null) {
+                photo = picture(property)
+                clip = clip(property)
+            }
         }
     }
     if (organisation.any(String::isNotBlank) || title.isNotBlank()) {
@@ -199,7 +208,7 @@ private fun build(properties: List<Property>): ReceivedCard {
     // Some apps only write the whole name. Taking it apart is left to Android, which knows how names work.
     val whole = name.isBlank && formatted.isNotBlank() && formatted != company
     if (whole) name = Name(first = formatted)
-    return ReceivedCard(name, formatted.ifBlank { company }, details.distinctBy { it.sameness }, notes, photo, whole)
+    return ReceivedCard(name, formatted.ifBlank { company }, details.distinctBy { it.sameness }, notes, photo, whole, clip)
 }
 
 private fun phoneType(property: Property): Int = when {
@@ -245,3 +254,7 @@ private fun picture(property: Property): ByteArray? {
     if (data.isBlank()) return null
     return runCatching { Base64.getMimeDecoder().decode(data) }.getOrNull()?.takeIf { it.isNotEmpty() }
 }
+
+/** Apple sends the whole picture, and says which part to show: ABClipRect_1&left&bottom&width&height&checksum. */
+private fun clip(property: Property): List<Int>? =
+    property.parameters["X-ABCROP-RECTANGLE"]?.firstOrNull()?.split('&')?.drop(1)?.take(4)?.mapNotNull(String::toIntOrNull)?.takeIf { it.size == 4 }

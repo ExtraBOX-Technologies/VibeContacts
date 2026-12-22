@@ -39,6 +39,8 @@ class ReceivedCard(
     val photo: ByteArray?,
     /** The sender only wrote the whole name, which is now in [Name.first]. */
     val wholeName: Boolean = false,
+    /** The part of [photo] to show, if the sender chose one: left, bottom, width and height, from the bottom left. */
+    val clip: List<Int>? = null,
 ) {
     val title: String
         get() = name.full.ifBlank { fallbackName }

@@ -81,6 +81,7 @@ fun SettingsScreen(model: AppViewModel) {
                 },
                 onClick = { model.open(Screen.Twins) },
             )
+            PhotosRow(model)
             ExportRow(model)
             if (everyone.missing.isNotEmpty()) {
                 ListRow(

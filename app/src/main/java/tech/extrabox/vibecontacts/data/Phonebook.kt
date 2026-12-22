@@ -390,6 +390,29 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         return done is Saved.Done
     }
 
+    /**
+     * Gives people without a photo one. Returns the parts that got it, which [removePhotos] takes.
+     * One at a time, as Android prepares each picture.
+     */
+    suspend fun addPhotos(photos: List<Pair<Contact, () -> ByteArray?>>, progress: (Int) -> Unit): List<Long> {
+        val added = ArrayList<Long>()
+        write {
+            photos.forEachIndexed { index, (contact, read) ->
+                progress(index)
+                val raw = rawContactFor(contact) ?: return@forEachIndexed
+                val jpeg = read() ?: return@forEachIndexed
+                if (put(PhotoChange.Set(jpeg), raw)) added += raw
+            }
+            Saved.Done(0)
+        }
+        return added
+    }
+
+    suspend fun removePhotos(raws: List<Long>) = write {
+        raws.forEach { put(PhotoChange.Remove, it) }
+        Saved.Done(0)
+    }
+
     suspend fun deleteOpenNote(note: OpenNote): Boolean = write {
         val gone = (listOf(note.row) + note.copies).map { resolver.delete(row(it), null, null) }
         if (gone.all { it > 0 }) Saved.Done(0) else Saved.Refused
@@ -558,8 +581,8 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
 
     private companion object {
         const val SETTLE_MS = 250L
-        const val PHOTO_CHECKS = 20
-        const val PHOTO_CHECK_MS = 100L
+        const val PHOTO_CHECKS = 100
+        const val PHOTO_CHECK_MS = 20L
 
         /** Android takes no more than 500 changes in one go. */
         const val BATCH = 400

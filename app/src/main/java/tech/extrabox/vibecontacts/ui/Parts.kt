@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -50,9 +51,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -87,29 +86,16 @@ fun ago(time: Long): String {
     return DateUtils.getRelativeTimeSpanString(time, now, DateUtils.MINUTE_IN_MILLIS).toString()
 }
 
-fun initials(contact: Contact): String {
-    val name = listOf(contact.name.first, contact.name.last).filter(String::isNotBlank)
-    val words = name.ifEmpty { contact.title.split(' ').filter(String::isNotBlank).take(2) }
-    return words.mapNotNull { word -> word.firstOrNull { it.isLetter() } }.joinToString("").uppercase().ifEmpty { "#" }
-}
-
-/** Everyone keeps one colour, so they are easy to find again. */
-fun personColor(contact: Contact): Color =
-    Color.hsl(contact.title.hashCode().times(31).mod(360).toFloat(), 0.38f, 0.54f)
-
+/** Someone's photo. Takes no room when there is none: a list of empty circles tells nothing. */
 @Composable
 fun Face(contact: Contact, modifier: Modifier = Modifier, size: Dp = 44.dp) {
-    Box(
-        modifier.size(size).clip(CircleShape).background(personColor(contact)),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Sized with the circle, not with the text size setting, or large text would not fit.
-        val text = with(LocalDensity.current) { (size * 0.38f).toSp() }
-        Text(initials(contact), color = Color.White, fontSize = text, lineHeight = text, fontWeight = FontWeight.SemiBold)
-        if (contact.photo != null) {
-            AsyncImage(contact.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-    }
+    val photo = contact.photo ?: return
+    AsyncImage(
+        photo,
+        null,
+        modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentScale = ContentScale.Crop,
+    )
 }
 
 /** A person in a list. */
@@ -127,11 +113,11 @@ fun PersonRow(
         modifier
             .fillMaxWidth()
             .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 18.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Face(contact)
         Column(Modifier.weight(1f)) {
             title()
             if (!detail.isNullOrBlank()) {
@@ -144,6 +130,8 @@ fun PersonRow(
                 )
             }
         }
+        // After the name, so the names line up whether there is a photo or not.
+        Face(contact)
         trailing()
     }
 }

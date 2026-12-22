@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import tech.extrabox.vibecontacts.birthday.BirthdayWidget
 import tech.extrabox.vibecontacts.birthday.Reminders
 import tech.extrabox.vibecontacts.data.People
+import tech.extrabox.vibecontacts.data.PhotoFinder
 import tech.extrabox.vibecontacts.data.Phonebook
 import tech.extrabox.vibecontacts.data.SettingsStore
 import tech.extrabox.vibecontacts.data.Store
@@ -36,6 +37,7 @@ class App : Application() {
     val store by lazy { Store(this, scope) }
     val phonebook by lazy { Phonebook(this, scope) }
     val people by lazy { People(phonebook, store, settings, scope) }
+    val photos by lazy { PhotoFinder(this, phonebook, people, scope) }
     val nearby by lazy { Nearby(this, scope, store, settings) }
     val notices by lazy { Notices(this) }
     val reminders by lazy { Reminders(this) }

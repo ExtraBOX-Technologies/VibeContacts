@@ -31,8 +31,8 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,9 +62,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tech.extrabox.vibecontacts.app
-import tech.extrabox.vibecontacts.data.Contact
+import tech.extrabox.vibecontacts.data.Likeness
+import tech.extrabox.vibecontacts.data.Person
 import tech.extrabox.vibecontacts.data.same
 import tech.extrabox.vibecontacts.localsend.IncomingOffer
 import tech.extrabox.vibecontacts.localsend.ReceiveState
@@ -253,7 +257,7 @@ private fun Message(model: AppViewModel, offer: IncomingOffer, text: String) {
         if (text.contains("BEGIN:VCARD", ignoreCase = true)) {
             Button({
                 dismiss()
-                model.lookAt(text.toByteArray())
+                model.lookAt(readCards(text.toByteArray()))
             }) { Text("Open card") }
         } else {
             Button({
@@ -281,12 +285,10 @@ fun LookingSheet(model: AppViewModel, looking: Looking) {
 }
 
 @Composable
-private fun One(model: AppViewModel, card: ReceivedCard, looking: Looking, known: tech.extrabox.vibecontacts.data.Person?) {
+private fun One(model: AppViewModel, card: ReceivedCard, looking: Looking, known: Person?) {
     val picture = remember(card) { card.photo?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
     if (picture != null) {
         Image(picture, null, Modifier.size(88.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-    } else {
-        Face(Contact(0, "", card.name, card.fallbackName), size = 88.dp)
     }
     Text(card.title, Modifier.padding(top = 10.dp, start = 22.dp, end = 22.dp), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
     Column(Modifier.padding(vertical = 10.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
@@ -306,19 +308,41 @@ private fun One(model: AppViewModel, card: ReceivedCard, looking: Looking, known
 
 @Composable
 private fun Many(model: AppViewModel, looking: Looking) {
-    var chosen by remember(looking) { mutableStateOf(looking.cards.indices.toSet()) }
+    val everyone by model.everyone.collectAsStateWithLifecycle()
+    /** Who each card is about, for those already in the contacts. */
+    val here by produceState<List<Person?>?>(null, looking, everyone.loaded) {
+        value = if (!everyone.loaded) null else withContext(Dispatchers.Default) {
+            val likeness = Likeness(everyone.people)
+            looking.cards.map { card -> likeness.find(card)?.takeIf { it.sure }?.people?.first() }
+        }
+    }
+    val known = here
     Text(counted(looking.cards.size, "contact"), style = MaterialTheme.typography.headlineSmall)
+    if (known == null) {
+        CircularProgressIndicator(Modifier.padding(40.dp))
+        return
+    }
+    var chosen by remember(known) { mutableStateOf(known.indices.filter { known[it] == null }.toSet()) }
+    val photos = remember(known) { known.indices.filter { looking.cards[it].photo != null && known[it]?.contact?.let { contact -> contact.photo == null } == true } }
     androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(vertical = 10.dp).heightIn(max = 420.dp)) {
         items(looking.cards.size) { index ->
             val card = looking.cards[index]
             val toggle = { chosen = if (index in chosen) chosen - index else chosen + index }
-            ListRow(card.title, detail = card.details.firstOrNull { it.text != card.title }?.shown?.lineSequence()?.first(), onClick = toggle) {
+            val detail = if (known[index] != null) "Already in your contacts" else card.details.firstOrNull { it.text != card.title }?.shown?.lineSequence()?.first()
+            ListRow(card.title, detail = detail, onClick = toggle) {
                 Checkbox(index in chosen, { toggle() })
             }
         }
     }
-    Button({ model.add(looking.cards.filterIndexed { index, _ -> index in chosen }) }, Modifier.fillMaxWidth().padding(horizontal = 22.dp), enabled = chosen.isNotEmpty()) {
-        Text("Add ${counted(chosen.size, "contact")}")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (photos.isNotEmpty()) {
+            OutlinedButton({ model.photosFrom(photos.map(looking.cards::get)) }, Modifier.fillMaxWidth()) {
+                Text(if (photos.size == 1) "Take the missing photo" else "Take the ${photos.size} missing photos")
+            }
+        }
+        Button({ model.add(looking.cards.filterIndexed { index, _ -> index in chosen }) }, Modifier.fillMaxWidth(), enabled = chosen.isNotEmpty()) {
+            Text("Add ${counted(chosen.size, "contact")}")
+        }
     }
     TextButton(model::done) { Text(if (looking.waiting != null) "Don't keep them" else "Cancel") }
 }
