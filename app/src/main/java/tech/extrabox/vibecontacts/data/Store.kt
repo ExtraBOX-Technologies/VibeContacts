@@ -32,7 +32,7 @@ class Waiting(val id: Long, val from: String, val time: Long, val content: ByteA
  * be read by every app that may read contacts, so none of this is kept there.
  */
 class Store(context: Context, private val scope: CoroutineScope) {
-    private val helper = object : SQLiteOpenHelper(context, "vibecontacts.db", null, 1) {
+    private val helper = object : SQLiteOpenHelper(context, "vibecontacts.db", null, 2) {
         override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
 
         override fun onCreate(db: SQLiteDatabase) {
@@ -56,9 +56,17 @@ class Store(context: Context, private val scope: CoroutineScope) {
             db.execSQL("CREATE TABLE waiting (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, time INTEGER NOT NULL, content BLOB NOT NULL)")
             db.execSQL("CREATE INDEX note_link ON note(link)")
             db.execSQL("CREATE INDEX activity_link ON activity(link)")
+            keepApart(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        private fun keepApart(db: SQLiteDatabase) = db.execSQL(
+            "CREATE TABLE apart (one INTEGER NOT NULL REFERENCES link(id) ON DELETE CASCADE, " +
+                "other INTEGER NOT NULL REFERENCES link(id) ON DELETE CASCADE, PRIMARY KEY (one, other), CHECK (one < other))",
+        )
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) keepApart(db)
+        }
     }
 
     private val mutablePrivate = MutableStateFlow(Private())
@@ -123,6 +131,7 @@ class Store(context: Context, private val scope: CoroutineScope) {
             birthdays = db.list("SELECT link, year, stage FROM birthday") {
                 Triple(it.getLong(0), it.getInt(1), Stage.entries.find { stage -> stage.name == it.getString(2) })
             }.groupBy({ it.first to it.second }, { it.third }).mapValues { it.value.filterNotNull().toSet() },
+            apart = db.list("SELECT one, other FROM apart") { setOf(it.getLong(0), it.getLong(1)) }.toSet(),
             loaded = true,
         )
         mutableTrusted.value = db.list("SELECT fingerprint, alias FROM trusted") { TrustedDevice(it.getString(0), it.getString(1)) }
@@ -162,12 +171,64 @@ class Store(context: Context, private val scope: CoroutineScope) {
                 db.execSQL("UPDATE note SET link = ? WHERE link = ?", both)
                 db.execSQL("UPDATE activity SET link = ? WHERE link = ?", both)
                 db.execSQL("UPDATE OR IGNORE birthday SET link = ? WHERE link = ?", both)
-                db.execSQL("UPDATE link SET how = (SELECT how FROM link WHERE id = ?) WHERE id = ? AND how = ''", arrayOf<Any>(from, into))
+                val how = bothHows(db.how(into), db.how(from))
+                db.update("link", ContentValues().apply { put("how", how) }, "id = ?", arrayOf("$into"))
+                db.list("SELECT one, other FROM apart WHERE $from IN (one, other)") { it.getLong(0) + it.getLong(1) - from }
+                    .forEach { other -> db.setApart(into, other) }
                 db.delete("link", "id = ?", arrayOf("$from"))
             }
             // Their old ids mean other people on this phone.
             strangers.forEach { db.execSQL("UPDATE link SET contact = -id, key = '' WHERE id = ?", arrayOf<Any>(it)) }
         }
+    }
+
+    private fun SQLiteDatabase.how(link: Long): String =
+        rawQuery("SELECT how FROM link WHERE id = ?", arrayOf("$link")).use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    private fun SQLiteDatabase.setApart(one: Long, other: Long) {
+        if (one == other) return
+        // Someone may have been deleted meanwhile.
+        execSQL(
+            "INSERT OR IGNORE INTO apart (one, other) SELECT ?, ? WHERE (SELECT COUNT(*) FROM link WHERE id IN (?, ?)) = 2",
+            arrayOf<Any>(minOf(one, other), maxOf(one, other), one, other),
+        )
+    }
+
+    /** Remembers that these are all different people, or forgets it again. */
+    fun keepApart(contacts: List<Contact>, apart: Boolean = true) = change { db ->
+        val links = contacts.map { db.link(it) }
+        for (i in links.indices) for (j in i + 1 until links.size) {
+            if (apart) {
+                db.setApart(links[i], links[j])
+            } else {
+                db.delete("apart", "one = ? AND other = ?", arrayOf("${minOf(links[i], links[j])}", "${maxOf(links[i], links[j])}"))
+            }
+        }
+    }
+
+    /** Puts back what was known about some people, after they were joined and taken apart again. */
+    fun putBack(before: Private) = change { db ->
+        val ids = before.links.map { it.id }
+        before.links.forEach { link ->
+            val values = ContentValues().apply {
+                put("contact", link.contact)
+                put("key", link.key)
+                put("name", link.name)
+                put("hints", link.hints.joinToString("\n"))
+                put("how", link.how)
+            }
+            if (db.update("link", values, "id = ?", arrayOf("${link.id}")) == 0) {
+                db.insertOrThrow("link", null, values.apply { put("id", link.id) })
+            }
+        }
+        before.notes.forEach { db.execSQL("UPDATE note SET link = ? WHERE id = ?", arrayOf<Any?>(it.link, it.id)) }
+        before.activity.forEach { db.execSQL("UPDATE activity SET link = ? WHERE id = ?", arrayOf<Any>(it.link, it.id)) }
+        ids.forEach { db.execSQL("DELETE FROM birthday WHERE link = $it") }
+        before.birthdays.forEach { (key, stages) ->
+            stages.forEach { db.execSQL("INSERT INTO birthday (link, year, stage) VALUES (?, ?, ?)", arrayOf<Any>(key.first, key.second, it.name)) }
+        }
+        ids.forEach { db.execSQL("DELETE FROM apart WHERE $it IN (one, other)") }
+        before.apart.forEach { db.setApart(it.min(), it.max()) }
     }
 
     // region Notes
@@ -329,6 +390,8 @@ data class Settings(
     val lastNameFirst: Boolean,
     /** The [Link] of the user's own card, or 0. */
     val me: Long,
+    /** Duplicates are only mentioned in the settings, not above the list. */
+    val twinsHidden: Boolean,
 )
 
 class SettingsStore(context: Context) {
@@ -345,6 +408,7 @@ class SettingsStore(context: Context) {
             remindAnswered = preferences.getBoolean("remindAnswered", false),
             lastNameFirst = preferences.getBoolean("lastNameFirst", true),
             me = preferences.getLong("me", 0),
+            twinsHidden = preferences.getBoolean("twinsHidden", false),
         ),
     )
     val settings: StateFlow<Settings> = mutableSettings.asStateFlow()
@@ -362,6 +426,7 @@ class SettingsStore(context: Context) {
             putBoolean("remindAnswered", now.remindAnswered)
             putBoolean("lastNameFirst", now.lastNameFirst)
             putLong("me", now.me)
+            putBoolean("twinsHidden", now.twinsHidden)
         }
     }
 }

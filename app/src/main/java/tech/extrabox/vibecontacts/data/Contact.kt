@@ -160,7 +160,16 @@ data class Name(
 }
 
 /** A note in Android's own contact storage, where every app that may read contacts can read it. */
-data class OpenNote(val row: Long, val text: String)
+data class OpenNote(
+    val row: Long,
+    val text: String,
+    /** The part of the contact it is in. */
+    val raw: Long = 0,
+    /** It belongs to another app, which would put it back. */
+    val locked: Boolean = false,
+    /** Rows with the same text, from other parts of a joined contact. */
+    val copies: List<Long> = emptyList(),
+)
 
 /** A contact as Android keeps it. */
 data class Contact(
@@ -176,6 +185,10 @@ data class Contact(
     val nameSource: Source = Source.New,
     /** A favourite. Android keeps this, so the phone app shows the same people. */
     val starred: Boolean = false,
+    /** Rows that say the same as a detail shown, by the row of that detail. Contacts joined together often have them. */
+    val copies: Map<Long, List<Long>> = emptyMap(),
+    /** Made of parts that can be taken apart, from several accounts or joined by the user. */
+    val joined: Boolean = false,
 ) {
     val title: String
         get() = name.full

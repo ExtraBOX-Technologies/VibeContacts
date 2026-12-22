@@ -68,6 +68,9 @@ sealed interface Saved {
     data object Refused : Saved
 }
 
+/** Contacts that became one: what it is now, what they were, and the parts of each. */
+class Joined(val contact: Long, val before: List<Long>, val parts: List<List<Long>>)
+
 /** The contacts in Android's own storage, which the phone and messaging apps use too. */
 @OptIn(FlowPreview::class)
 class Phonebook(private val context: Context, private val scope: CoroutineScope) {
@@ -135,6 +138,7 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         var nameSource: Source = Source.New
         val details = ArrayList<Detail>()
         val openNotes = ArrayList<OpenNote>()
+        val parts = HashSet<Long>()
     }
 
     private fun read(): List<Contact> {
@@ -150,22 +154,30 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         resolver.query(Data.CONTENT_URI, DATA_COLUMNS, "${Data.MIMETYPE} IN ($types)", MIME_TYPES, Data._ID)?.use {
             while (it.moveToNext()) {
                 val contact = contacts[it.getLong(CONTACT)] ?: continue
+                contact.parts += it.getLong(RAW)
                 read(it, contact, locked = it.getLong(RAW) in lockedRows)
             }
         }
         return contacts.values.map { contact ->
+            // The same number often comes from several accounts. The one that can be changed wins.
+            val same = contact.details.sortedBy { (it.source as Source.Row).locked }.groupBy { it.sameness }.values
             Contact(
                 id = contact.id,
                 key = contact.key,
                 name = contact.name ?: Name(),
                 fallbackName = contact.fallbackName,
                 photo = contact.photo,
-                // The same number often comes from several accounts. The one that can be changed wins.
-                details = contact.details.sortedBy { (it.source as Source.Row).locked }.distinctBy { it.sameness }
-                    .sortedWith(compareBy({ it.kind }, { !it.primary })),
-                openNotes = contact.openNotes,
+                details = same.map { it.first().copy(primary = it.any(Detail::primary)) }.sortedWith(compareBy({ it.kind }, { !it.primary })),
+                openNotes = contact.openNotes.sortedBy { it.locked }.groupBy { it.text.trim() }.values.map { notes ->
+                    notes.first().copy(copies = notes.drop(1).map { it.row })
+                },
                 nameSource = contact.nameSource,
                 starred = contact.starred,
+                joined = contact.parts.size > 1,
+                copies = same.filter { it.size > 1 }.associate { rows ->
+                    val sources = rows.map { it.source as Source.Row }
+                    sources.first().id to sources.drop(1).filterNot { it.locked }.map { it.id }
+                },
             )
         }
     }
@@ -187,7 +199,7 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
                 return
             }
             ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE -> {
-                if (data(1).isNotBlank()) contact.openNotes += OpenNote(source.id, data(1))
+                if (data(1).isNotBlank()) contact.openNotes += OpenNote(source.id, data(1), source.raw, locked)
                 return
             }
             Organization.CONTENT_ITEM_TYPE -> Detail(Kind.Work, parts = listOf(data(4), data(1), data(5)), source = source)
@@ -279,13 +291,17 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         val inserts = ArrayList<ContentValues>()
         val name = before.nameSource
         if (after.name != before.name) {
-            if (name is Source.Row && !name.locked) operations += update(name.id, after.name.values()) else inserts += after.name.values()
+            // Joined contacts have several names. This is the one to show.
+            val values = after.name.values().apply { put(Data.IS_SUPER_PRIMARY, 1) }
+            if (name is Source.Row && !name.locked) operations += update(name.id, values) else inserts += values
         }
         val kept = after.details.filterNot { it.isBlank }.associateBy { (it.source as? Source.Row)?.id }
         for (detail in before.details) {
             val row = detail.source as? Source.Row ?: continue
             if (row.locked) continue
             val now = kept[row.id]
+            // Or the old one would show up again from the other half of a joined contact.
+            if (now != detail) before.copies[row.id].orEmpty().mapTo(operations) { ContentProviderOperation.newDelete(row(it)).build() }
             when {
                 now == null -> operations += ContentProviderOperation.newDelete(row(row.id)).build()
                 now != detail -> operations += update(row.id, now.values())
@@ -299,7 +315,7 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
             // Every part belongs to another app. The change goes beside it, joined to the same contact.
             raw = resolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(newRawContact(accountForNew()))).firstOrNull()?.uri
                 ?.let(ContentUris::parseId) ?: return@write Saved.Refused
-            join(before, raw)
+            together(rawContactsOf(before.id) + raw)
         }
         inserts.forEach { values ->
             operations += ContentProviderOperation.newInsert(Data.CONTENT_URI)
@@ -309,6 +325,52 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         if (operations.isNotEmpty() && results.none { it.uri != null || (it.count ?: 0) > 0 }) return@write Saved.Refused
         if (!put(after.photo, raw) && operations.isEmpty()) return@write Saved.Refused
         contactOf(raw)?.let(Saved::Done) ?: Saved.Refused
+    }
+
+    /**
+     * Makes one contact of each group, the way Android does it itself for the same person in two accounts.
+     * Every part stays as it is, so nothing is lost and it can be undone. The first of a group gives the name.
+     */
+    suspend fun join(groups: List<List<Contact>>): List<Joined> {
+        val joined = ArrayList<Joined>()
+        write {
+            groups.forEach { group ->
+                val parts = group.map { rawContactsOf(it.id) }.filter { it.isNotEmpty() }
+                if (parts.size < 2) return@forEach
+                (group.first().nameSource as? Source.Row)?.let {
+                    resolver.update(row(it.id), ContentValues().apply { put(Data.IS_SUPER_PRIMARY, 1) }, null, null)
+                }
+                together(parts.flatten())
+                val now = parts.map { contactOf(it.first()) }.distinct().singleOrNull() ?: return@forEach
+                joined += Joined(now, group.map { it.id }, parts)
+            }
+            Saved.Done(0)
+        }
+        return joined
+    }
+
+    /** Takes apart what [join] put together. */
+    suspend fun separate(joined: List<Joined>): Boolean {
+        val done = write {
+            joined.forEach { one ->
+                val between = one.parts.indices.flatMap { a -> (a + 1 until one.parts.size).flatMap { b -> one.parts[a].flatMap { x -> one.parts[b].map { y -> x to y } } } }
+                except(between, ContactsContract.AggregationExceptions.TYPE_KEEP_SEPARATE)
+            }
+            Saved.Done(0)
+        }
+        return done is Saved.Done
+    }
+
+    /** Makes a contact of every part of this one. Returns them, or nothing if Android refused. */
+    suspend fun takeApart(contact: Contact): List<Contact> {
+        var now = emptySet<Long>()
+        write {
+            val raws = rawContactsOf(contact.id)
+            except(pairs(raws), ContactsContract.AggregationExceptions.TYPE_KEEP_SEPARATE)
+            now = raws.mapNotNull(::contactOf).toSet()
+            Saved.Done(0)
+        }
+        return contacts.value.orEmpty().filter { it.id in now }.takeIf { it.size > 1 }.orEmpty()
     }
 
     suspend fun delete(contact: Contact): Boolean {
@@ -328,8 +390,30 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         return done is Saved.Done
     }
 
-    suspend fun deleteOpenNote(note: OpenNote): Boolean =
-        write { if (resolver.delete(row(note.row), null, null) > 0) Saved.Done(0) else Saved.Refused } is Saved.Done
+    suspend fun deleteOpenNote(note: OpenNote): Boolean = write {
+        val gone = (listOf(note.row) + note.copies).map { resolver.delete(row(it), null, null) }
+        if (gone.all { it > 0 }) Saved.Done(0) else Saved.Refused
+    } is Saved.Done
+
+    /** Changes a note where it is. Returns whether that was possible. */
+    suspend fun changeOpenNote(note: OpenNote, text: String): Boolean {
+        if (note.locked) return false
+        return write {
+            val values = ContentValues().apply { put(ContactsContract.CommonDataKinds.Note.NOTE, text.trim()) }
+            if (resolver.update(row(note.row), values, null, null) > 0) {
+                note.copies.forEach { resolver.delete(row(it), null, null) }
+                Saved.Done(0)
+            } else {
+                Saved.Refused
+            }
+        } is Saved.Done
+    }
+
+    /** Puts a deleted note back. */
+    suspend fun restoreOpenNote(note: OpenNote): Boolean = write {
+        val values = values(ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Note.NOTE to note.text)
+        if (resolver.insert(Data.CONTENT_URI, values.apply { put(Data.RAW_CONTACT_ID, note.raw) }) != null) Saved.Done(0) else Saved.Refused
+    } is Saved.Done
 
     private suspend fun write(block: () -> Saved): Saved = withContext(Dispatchers.IO) {
         if (!mayWrite()) return@withContext Saved.Refused
@@ -358,20 +442,32 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         .withValue(RawContacts.ACCOUNT_TYPE, account?.type)
         .build()
 
-    private fun join(contact: Contact, raw: Long) {
-        val other = resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID), "${RawContacts.CONTACT_ID} = ?", arrayOf("${contact.id}"), null)
-            ?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: return
-        val exceptions = ContactsContract.AggregationExceptions.CONTENT_URI
-        resolver.applyBatch(
-            ContactsContract.AUTHORITY,
-            arrayListOf(
-                ContentProviderOperation.newUpdate(exceptions)
-                    .withValue(ContactsContract.AggregationExceptions.TYPE, ContactsContract.AggregationExceptions.TYPE_KEEP_TOGETHER)
-                    .withValue(ContactsContract.AggregationExceptions.RAW_CONTACT_ID1, other)
-                    .withValue(ContactsContract.AggregationExceptions.RAW_CONTACT_ID2, raw)
-                    .build(),
-            ),
-        )
+    private fun rawContactsOf(contact: Long): List<Long> = resolver.query(
+        RawContacts.CONTENT_URI,
+        arrayOf(RawContacts._ID),
+        "${RawContacts.CONTACT_ID} = ? AND ${RawContacts.DELETED} = 0",
+        arrayOf("$contact"),
+        RawContacts._ID,
+    )?.use { buildList { while (it.moveToNext()) add(it.getLong(0)) } }.orEmpty()
+
+    private fun together(raws: List<Long>) = except(pairs(raws), ContactsContract.AggregationExceptions.TYPE_KEEP_TOGETHER)
+
+    private fun pairs(raws: List<Long>) = raws.indices.flatMap { a -> (a + 1 until raws.size).map { b -> raws[a] to raws[b] } }
+
+    /** Tells Android which parts are one person, or are not, whatever it would think itself. */
+    private fun except(pairs: List<Pair<Long, Long>>, type: Int) {
+        pairs.chunked(BATCH).forEach { some ->
+            resolver.applyBatch(
+                ContactsContract.AUTHORITY,
+                some.mapTo(ArrayList()) { (one, other) ->
+                    ContentProviderOperation.newUpdate(ContactsContract.AggregationExceptions.CONTENT_URI)
+                        .withValue(ContactsContract.AggregationExceptions.TYPE, type)
+                        .withValue(ContactsContract.AggregationExceptions.RAW_CONTACT_ID1, one)
+                        .withValue(ContactsContract.AggregationExceptions.RAW_CONTACT_ID2, other)
+                        .build()
+                },
+            )
+        }
     }
 
     private fun contactOf(raw: Long): Long? = resolver
@@ -464,6 +560,9 @@ class Phonebook(private val context: Context, private val scope: CoroutineScope)
         const val SETTLE_MS = 250L
         const val PHOTO_CHECKS = 20
         const val PHOTO_CHECK_MS = 100L
+
+        /** Android takes no more than 500 changes in one go. */
+        const val BATCH = 400
 
         val CONTACT_COLUMNS = arrayOf(
             Contacts._ID,

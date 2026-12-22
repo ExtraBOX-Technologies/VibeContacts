@@ -25,6 +25,14 @@ contact card moves to a nearby device with no account and no cloud.
   shows the same ones.
 - Everything saves by itself. Instead of asking whether you are sure, the app offers **Undo**.
 
+## Duplicates
+
+The app notices people who are in your contacts twice: the same name, the same number or the same mail
+address. **Join** shows them as one person, with the details and notes of both. This is Android's own way
+of joining, so nothing is deleted and other apps see one person too. Say **Not the same** and the app
+won't ask again. **Join with…** in the menu of a card joins any two people, and **Separate** takes a joined
+card apart again.
+
 ## Birthday reminders and widget
 
 A reminder comes a few days before a birthday and on the day, with Call, Message and Done. How many days
@@ -53,7 +61,8 @@ Your notes, how you know someone and the activity are kept in the app's own stor
 cannot read them. They never go along when a card is sent, shared or saved as a file.
 
 Everything else is in Android's own contacts, so other apps and your account's sync see the same people. A
-note that was already there can be read by other apps. The card says so and offers to make it private.
+note that was already there can be read by other apps. You can change it where it is; the card says who can
+read it and offers to make it private.
 
 Android's backup includes your notes only when the backup is encrypted on the phone, as with Seedvault.
 

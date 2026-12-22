@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,6 +57,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -75,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import tech.extrabox.vibecontacts.app
 import tech.extrabox.vibecontacts.data.Contact
 import tech.extrabox.vibecontacts.data.Everyone
 import tech.extrabox.vibecontacts.data.Found
@@ -104,6 +107,7 @@ fun ContactsScreen(model: AppViewModel) {
     val groups = remember(everyone, settings.lastNameFirst) {
         everyone.people.groupBy { People.initial(it.contact, settings.lastNameFirst) }
     }
+    val twins by LocalContext.current.app.people.twins.collectAsStateWithLifecycle()
     val favourites = remember(everyone) { everyone.people.filter { it.contact.starred } }
     val state = rememberLazyListState()
     val me = everyone.byLink[settings.me]
@@ -124,6 +128,20 @@ fun ContactsScreen(model: AppViewModel) {
             }
             item(key = "favourites") {
                 if (favourites.isNotEmpty()) Favourites(favourites) { model.openCard(it.id) }
+            }
+            item(key = "twins") {
+                val count = twins?.size ?: 0
+                if (count > 0 && !settings.twinsHidden) {
+                    ListRow(
+                        "${counted(count, "person", "people")} may be in here twice",
+                        icon = Icons.Rounded.People,
+                        onClick = { model.open(Screen.Twins) },
+                    ) {
+                        IconButton(model::hideTwins, Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.Clear, "Hide", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
             groups.forEach { (letter, people) ->
                 stickyHeader(key = "letter $letter") {
@@ -146,8 +164,8 @@ fun ContactsScreen(model: AppViewModel) {
         }
         val scope = rememberCoroutineScope()
         LetterStrip(if (favourites.isEmpty()) groups.keys.toList() else listOf(STAR) + groups.keys) { letter ->
-            // The three items on top, then a heading and its people for each letter before this one.
-            val index = if (letter == STAR) 0 else 3 + groups.entries.takeWhile { it.key != letter }.sumOf { it.value.size + 1 }
+            // The four items on top, then a heading and its people for each letter before this one.
+            val index = if (letter == STAR) 0 else 4 + groups.entries.takeWhile { it.key != letter }.sumOf { it.value.size + 1 }
             scope.launch { state.scrollToItem(index) }
         }
     }

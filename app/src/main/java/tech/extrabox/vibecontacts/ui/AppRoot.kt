@@ -152,6 +152,7 @@ private fun Main(model: AppViewModel) {
                 Screen.Activity -> ActivityScreen(model)
                 Screen.Missing -> MissingScreen(model)
                 Screen.Settings -> SettingsScreen(model)
+                Screen.Twins -> TwinsScreen(model)
             }
         }
     }

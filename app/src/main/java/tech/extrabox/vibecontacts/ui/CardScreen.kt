@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Star
@@ -42,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,6 +148,15 @@ private fun Star(model: AppViewModel, contact: Contact) {
 private fun CardMenu(model: AppViewModel, person: Person, isMe: Boolean) {
     val app = LocalContext.current.app
     var open by remember { mutableStateOf(false) }
+    var joining by rememberSaveable { mutableStateOf(false) }
+    if (joining) {
+        val everyone by model.everyone.collectAsStateWithLifecycle()
+        val others = remember(everyone, person.id) { everyone.copy(people = everyone.people.filter { it.id != person.id }) }
+        PersonPicker(others, "Who is ${person.contact.firstName} too?", onClose = { joining = false }) { other ->
+            joining = false
+            model.join(listOf(listOf(person, other)))
+        }
+    }
     Box {
         IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
         DropdownMenu(open, { open = false }) {
@@ -160,6 +169,16 @@ private fun CardMenu(model: AppViewModel, person: Person, isMe: Boolean) {
                     model.undo = Undo("This is your card now")
                 }
             })
+            DropdownMenuItem({ Text("Join with…") }, {
+                open = false
+                joining = true
+            })
+            if (person.contact.joined) {
+                DropdownMenuItem({ Text("Separate") }, {
+                    open = false
+                    model.takeApart(person.contact)
+                })
+            }
             DropdownMenuItem({ Text("Delete contact", color = MaterialTheme.colorScheme.error) }, {
                 open = false
                 model.delete(person)
@@ -188,6 +207,12 @@ private fun Head(person: Person) {
         }
         var how by rememberSaveable(person.id) { mutableStateOf(person.how) }
         SavesItself(how) { app.store.setHow(contact, it) }
+        var stored by remember(person.id) { mutableStateOf(person.how) }
+        // Joining changes the line from outside. What the user is typing comes first.
+        LaunchedEffect(person.how) {
+            if (how.trim() == stored) how = person.how
+            stored = person.how
+        }
         OpenField(
             how,
             { how = it.take(120) },
@@ -206,6 +231,8 @@ private fun Notes(model: AppViewModel, person: Person) {
     val contact = person.contact
     // The note being written: a new one, or one that was tapped.
     var writing by rememberSaveable(person.id) { mutableStateOf<Long?>(null) }
+    // The same for a note in Android's own storage.
+    var changing by rememberSaveable(person.id) { mutableStateOf<Long?>(null) }
     val old = remember(writing) { person.notes.find { it.id == writing } }
     SectionTitle("Notes") {
         Icon(Icons.Rounded.Lock, "Only in this app", Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
@@ -228,7 +255,11 @@ private fun Notes(model: AppViewModel, person: Person) {
         }
         contact.openNotes.forEach { note ->
             Line()
-            OpenNoteRow(model, contact, note)
+            if (note.row == changing) {
+                OpenNoteEditor(model, contact, note) { changing = null }
+            } else {
+                OpenNoteRow(model, contact, note) { changing = note.row }
+            }
         }
     }
 }
@@ -251,18 +282,14 @@ private fun NoteRow(note: Note, onClick: () -> Unit) {
 
 /** A note from Android's own storage. Says who can read it, and offers to change that. */
 @Composable
-private fun OpenNoteRow(model: AppViewModel, contact: Contact, note: OpenNote) {
+private fun OpenNoteRow(model: AppViewModel, contact: Contact, note: OpenNote, onClick: () -> Unit) {
     val app = LocalContext.current.app
-    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 4.dp)) {
+    Column(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Change", onClick = onClick).padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 4.dp),
+    ) {
         Text(note.text, style = MaterialTheme.typography.bodyLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.LockOpen, null, Modifier.size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "Other apps can read this one",
-                Modifier.weight(1f).padding(start = 6.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            OpenToOthers(Modifier.weight(1f))
             TextButton({
                 app.scope.launch {
                     model.undo = Undo(if (app.people.makePrivate(contact, note)) "Now only in this app" else "Copied here. Android didn't let the original be removed")

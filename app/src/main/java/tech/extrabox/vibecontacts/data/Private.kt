@@ -58,8 +58,30 @@ data class Private(
     val activity: List<Activity> = emptyList(),
     /** Birthdays already dealt with: the link, the year, and how far it got. */
     val birthdays: Map<Pair<Long, Int>, Set<Stage>> = emptyMap(),
+    /** Pairs of links the user said are different people. */
+    val apart: Set<Set<Long>> = emptySet(),
     val loaded: Boolean = false,
-)
+) {
+    /** The part of this that is about [contacts]. */
+    fun about(contacts: Set<Long>): Private {
+        val own = links.filter { it.contact in contacts }
+        val ids = own.map { it.id }.toSet()
+        return Private(
+            own,
+            notes.filter { it.link in ids },
+            activity.filter { it.link in ids },
+            birthdays.filterKeys { it.first in ids },
+            apart.filterTo(HashSet()) { pair -> pair.any { it in ids } },
+        )
+    }
+}
+
+/** Two ways the user knows one person, on the one line there is. */
+fun bothHows(one: String, other: String): String = when {
+    other.isBlank() || other.trim().equals(one.trim(), ignoreCase = true) -> one
+    one.isBlank() -> other
+    else -> "$one, $other"
+}
 
 /** What has happened around one birthday. */
 enum class Stage { RemindedBefore, RemindedOnTheDay, Done }

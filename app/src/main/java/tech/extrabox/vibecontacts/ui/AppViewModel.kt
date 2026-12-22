@@ -13,6 +13,7 @@ import tech.extrabox.vibecontacts.data.Contact
 import tech.extrabox.vibecontacts.data.Deed
 import tech.extrabox.vibecontacts.data.Draft
 import tech.extrabox.vibecontacts.data.Note
+import tech.extrabox.vibecontacts.data.OpenNote
 import tech.extrabox.vibecontacts.data.Person
 import tech.extrabox.vibecontacts.data.PhotoChange
 import tech.extrabox.vibecontacts.data.Saved
@@ -42,6 +43,8 @@ sealed interface Screen {
     data object Missing : Screen
 
     data object Settings : Screen
+
+    data object Twins : Screen
 }
 
 /** Something that just happened, with a way back. */
@@ -180,9 +183,66 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // endregion
+    // region Duplicates
+
+    /** Makes one contact of each group. The first of a group gives the name. */
+    fun join(groups: List<List<Person>>) = app.scope.launch {
+        val done = app.people.join(groups.map { it.map(Person::contact) })
+        if (done == null) {
+            val contact = groups.first().first().contact
+            refused = Refused(contact, Draft(contact.name, contact.details), onCard = true)
+            return@launch
+        }
+        done.joined.forEach { one ->
+            stack.replaceAll { if (it is Screen.Card && it.contact in one.before) Screen.Card(one.contact) else it }
+        }
+        val only = done.joined.singleOrNull()?.let { contact(it.contact) }
+        undo = Undo(if (only != null) "${only.firstName} is one contact now" else "${done.joined.size} people joined", done.undo)
+    }
+
+    fun takeApart(contact: Contact) = app.scope.launch {
+        val done = app.people.takeApart(contact)
+        if (done == null) {
+            refused = Refused(contact, Draft(contact.name, contact.details), onCard = true)
+            return@launch
+        }
+        if (done.contacts.none { it.id == contact.id }) {
+            stack.replaceAll { if (it == Screen.Card(contact.id)) Screen.Card(done.contacts.first().id) else it }
+        }
+        undo = Undo("Now ${done.contacts.size} contacts", done.undo)
+    }
+
+    fun keepApart(people: List<Person>) {
+        val contacts = people.map { it.contact }
+        app.store.keepApart(contacts)
+        undo = Undo("Kept apart") { app.store.keepApart(contacts, apart = false) }
+    }
+
+    fun hideTwins() {
+        app.settings.update { it.copy(twinsHidden = true) }
+        undo = Undo("Duplicates are in the settings") { app.settings.update { it.copy(twinsHidden = false) } }
+    }
+
+    // endregion
     // region Notes
 
     fun writeNote() = open(Screen.WriteNote(Store.newId()))
+
+    /** Saves a note from Android's storage there. If that is not allowed the text is kept as the private note [own]. */
+    fun changeOpenNote(contact: Contact, note: OpenNote, text: String, own: Long, onOwn: () -> Unit) = app.scope.launch {
+        if (app.phonebook.changeOpenNote(note, text)) return@launch
+        app.store.putNote(own, contact, text, LocalDate.now())
+        onOwn()
+        undo = Undo("Saved as a private note. The old one can't be changed here")
+    }
+
+    fun deleteOpenNote(contact: Contact, note: OpenNote) = app.scope.launch {
+        if (app.phonebook.deleteOpenNote(note)) {
+            undo = Undo("Note deleted") { app.scope.launch { app.phonebook.restoreOpenNote(note) } }
+        } else {
+            refused = Refused(contact, Draft(contact.name, contact.details), onCard = true)
+        }
+    }
 
     fun deleteNote(note: Note) {
         app.store.deleteNote(note.id)

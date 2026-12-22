@@ -42,6 +42,7 @@ fun SettingsScreen(model: AppViewModel) {
     val settings by model.settings.collectAsStateWithLifecycle()
     val everyone by model.everyone.collectAsStateWithLifecycle()
     val trusted by app.store.trusted.collectAsStateWithLifecycle()
+    val twins by app.people.twins.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
     var pinning by remember { mutableStateOf(false) }
     val remind = rememberRemindSwitch()
@@ -71,6 +72,15 @@ fun SettingsScreen(model: AppViewModel) {
         Card {
             val flip = { app.settings.update { it.copy(lastNameFirst = !it.lastNameFirst) } }
             ListRow("Sort by last name", detail = "Off, the list goes by first name.", onClick = flip) { Switch(settings.lastNameFirst, { flip() }) }
+            ListRow(
+                "Duplicates",
+                detail = when (val count = twins?.size) {
+                    null -> "People who are in your contacts twice"
+                    0 -> "Nobody seems to be in here twice"
+                    else -> "${counted(count, "person", "people")} may be in here twice"
+                },
+                onClick = { model.open(Screen.Twins) },
+            )
             ExportRow(model)
             if (everyone.missing.isNotEmpty()) {
                 ListRow(

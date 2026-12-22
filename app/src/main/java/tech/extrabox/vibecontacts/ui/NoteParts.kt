@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DatePicker
@@ -52,11 +53,13 @@ import tech.extrabox.vibecontacts.app
 import tech.extrabox.vibecontacts.data.Contact
 import tech.extrabox.vibecontacts.data.Deed
 import tech.extrabox.vibecontacts.data.Note
+import tech.extrabox.vibecontacts.data.OpenNote
+import tech.extrabox.vibecontacts.data.Store
 import tech.extrabox.vibecontacts.data.suggest
 
 /** Saves [value] shortly after it stops changing, and at once when the user leaves. */
 @Composable
-fun <T> SavesItself(value: T, save: (T) -> Unit) {
+fun <T> SavesItself(value: T, pause: Long = PAUSE_MS, save: (T) -> Unit) {
     var saved by remember { mutableStateOf(value) }
     val now by rememberUpdatedState(value)
     val write by rememberUpdatedState(save)
@@ -66,7 +69,7 @@ fun <T> SavesItself(value: T, save: (T) -> Unit) {
         write(now)
     }
     LaunchedEffect(value) {
-        delay(PAUSE_MS)
+        delay(pause)
         flush()
     }
     // Android may end the app any time after it is put away.
@@ -211,4 +214,55 @@ fun NoteEditor(model: AppViewModel, contact: Contact, note: Note?, id: Long, onD
     }
 }
 
+/** Changes a note that is in Android's own storage. It stays there. */
+@Composable
+fun OpenNoteEditor(model: AppViewModel, contact: Contact, note: OpenNote, onDone: () -> Unit) {
+    var text by rememberSaveable(note.row) { mutableStateOf(note.text) }
+    // Where the text goes if Android does not let the note be changed.
+    val own = rememberSaveable(note.row) { Store.newId() }
+    var isOwn by rememberSaveable(note.row) { mutableStateOf(false) }
+    val app = LocalContext.current.app
+    var deleted by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(note.row) { focus.requestFocus() }
+    // Every save makes Android's contacts sync and be read again, so not at every pause in typing.
+    SavesItself(text, LONG_PAUSE_MS) { text ->
+        when {
+            // Emptied to write something new, perhaps. Only Done means the note can go.
+            deleted || text.isBlank() -> Unit
+            isOwn -> app.store.putNote(own, contact, text, LocalDate.now())
+            else -> model.changeOpenNote(contact, note, text, own) { isOwn = true }
+        }
+    }
+    fun delete() {
+        deleted = true
+        model.deleteOpenNote(contact, note)
+        onDone()
+    }
+    Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 6.dp)) {
+        OpenField(
+            text,
+            { text = it },
+            "Empty. Done deletes the note",
+            Modifier.fillMaxWidth().padding(end = 8.dp).focusRequester(focus),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OpenToOthers(Modifier.weight(1f))
+            IconButton(::delete) { Icon(Icons.Rounded.Delete, "Delete note", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            TextButton({ if (text.isBlank()) delete() else onDone() }) { Text("Done") }
+        }
+    }
+}
+
+/** Says who can read a note from Android's storage. */
+@Composable
+fun OpenToOthers(modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.LockOpen, null, Modifier.size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Other apps can read this one", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 private const val PAUSE_MS = 400L
+private const val LONG_PAUSE_MS = 2_000L

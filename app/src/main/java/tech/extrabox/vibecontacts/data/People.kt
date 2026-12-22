@@ -32,15 +32,22 @@ data class Everyone(
     val missing: List<Missing> = emptyList(),
     val activity: List<Activity> = emptyList(),
     val birthdays: Map<Pair<Long, Int>, Set<Stage>> = emptyMap(),
+    val apart: Set<Set<Long>> = emptySet(),
 ) {
     fun stages(person: Person, year: Int): Set<Stage> = person.link?.let { birthdays[it to year] }.orEmpty()
 }
+
+/** Contacts that were just joined, and the way back. */
+class Joining(val joined: List<Joined>, val undo: () -> Unit)
+
+/** What a joined contact was made of, and the way back. */
+class Parts(val contacts: List<Contact>, val undo: () -> Unit)
 
 /** Contacts and everything the app remembers about them, together. */
 class People(
     private val phonebook: Phonebook,
     private val store: Store,
-    settings: SettingsStore,
+    private val settings: SettingsStore,
     private val scope: CoroutineScope,
 ) {
     /** Deleted, but it can still be undone. */
@@ -56,6 +63,10 @@ class People(
         if (contacts == null || !private.loaded) Everyone() else together(contacts, private, leaving, lastNameFirst)
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, Everyone())
 
+    /** Who seems to be in the contacts more than once. Null until that is known. */
+    val twins: StateFlow<List<Twins>?> = everyone.map { if (it.loaded) twins(it.people, it.apart) else null }
+        .flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(WATCH_MS), null)
+
     private fun together(contacts: List<Contact>, private: Private, leaving: Set<Long>, lastNameFirst: Boolean): Everyone {
         val moved = store.moved
         val found = match(private.links, contacts, moved)
@@ -69,7 +80,7 @@ class People(
             Person(
                 contact,
                 link = own.minOfOrNull { it.id },
-                how = own.firstOrNull { it.how.isNotBlank() }?.how.orEmpty(),
+                how = own.sortedBy { it.id }.map { it.how }.fold("", ::bothHows),
                 notes = own.flatMap { notes[it.id].orEmpty() },
             )
         }.map { person -> person to collator.getCollationKey(sortName(person.contact, lastNameFirst)) }
@@ -88,6 +99,7 @@ class People(
             },
             activity = private.activity.filter { it.link in byLink },
             birthdays = private.birthdays,
+            apart = private.apart,
         )
     }
 
@@ -102,6 +114,7 @@ class People(
             (same - into).map { it to into }
         }.toMap()
         val strangers = if (moved) links.map { it.id }.filter { it !in found }.toSet() else emptySet()
+        joined[settings.settings.value.me]?.let { into -> settings.update { it.copy(me = into) } }
         store.follow(changed - joined.keys, joined, strangers)
         if (moved) store.settled()
     }
@@ -112,6 +125,37 @@ class People(
         return everyone.first { it.loaded }
     }
 
+    // region Joining
+
+    /** Makes one contact of each group. The result says what became of them and takes it back, or is null if Android refused. */
+    suspend fun join(groups: List<List<Contact>>): Joining? {
+        val before = store.private.value.about(groups.flatten().map { it.id }.toSet())
+        val me = settings.settings.value.me
+        val joined = phonebook.join(groups)
+        if (joined.isEmpty()) return null
+        return Joining(joined) {
+            scope.launch {
+                // Apart first. Notes put back earlier would be brought together again.
+                if (!phonebook.separate(joined)) return@launch
+                store.putBack(before)
+                if (before.links.any { it.id == me }) settings.update { it.copy(me = me) }
+            }
+        }
+    }
+
+    /** The other way round, for a contact that turns out to be several people. Null if Android refused. */
+    suspend fun takeApart(contact: Contact): Parts? {
+        val parts = phonebook.takeApart(contact).ifEmpty { return null }
+        store.keepApart(parts)
+        return Parts(parts) {
+            scope.launch {
+                store.keepApart(parts, apart = false)
+                phonebook.join(listOf(parts))
+            }
+        }
+    }
+
+    // endregion
     // region Deleting
 
     /** Takes someone off every screen at once, and out of Android's storage when it can no longer be undone. */
@@ -164,6 +208,7 @@ class People(
         }
 
         const val UNDO_MS = 6_000L
+        private const val WATCH_MS = 5_000L
         const val OTHER = '#'
 
         fun sortName(contact: Contact, lastNameFirst: Boolean): String = with(contact.name) {
